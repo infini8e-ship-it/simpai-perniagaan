@@ -260,15 +260,16 @@
         <div class="alert alert-info" style="font-size:12.5px; margin-bottom:14px">
           ℹ️ Fungsi ini akan menyuntik (inject) tetapan SP dan Skema K1 & K2 yang paling terkini ke dalam <strong>semua fail Google Sheets guru</strong> yang berstatus aktif.
         </div>
+        <div id="push-sp-status" class="alert alert-info" style="font-size:12.5px; margin-bottom:14px">Memuatkan status push…</div>
         
         <div class="form-grid form-grid-2" style="margin-bottom:16px">
           <div class="form-group">
             <label class="form-label">Tahun</label>
-            <select class="form-select" id="push-tahun"><option value="2026">2026</option></select>
+            <select class="form-select" id="push-tahun" onchange="muatStatusPushSP()"><option value="2026">2026</option></select>
           </div>
           <div class="form-group">
             <label class="form-label">Jenis Pentaksiran</label>
-            <select class="form-select" id="push-jenis">
+            <select class="form-select" id="push-jenis" onchange="muatStatusPushSP()">
               <option value="PENTAKSIRAN PERTENGAHAN SESI AKADEMIK">PPSA</option>
               <option value="PENTAKSIRAN AKHIR SESI AKADEMIK">PASA</option>
               <option value="PERCUBAAN SPM">PSPM</option>
@@ -835,7 +836,7 @@ window.addEventListener('load', async()=>{
   const ok=await semakSession('JPN'); if(!ok) return;
   await initNavbar('JPN KEDAH','nb-jpn');
   document.getElementById('greeting').textContent=salamMasa()+', '+STATE.nama.split(' ')[0]+' 🏛️';
-  await Promise.all([muatStatDashboard(),muatDaerahStatus(),muatLogAktiviti(),muatSekolah(),muatPengguna(),muatTetapan(),muatTetapanSistem(),muatPPDList(),muatSKPSP(),initSimulasi()]);
+  await Promise.all([muatStatDashboard(),muatDaerahStatus(),muatLogAktiviti(),muatSekolah(),muatPengguna(),muatTetapan(),muatTetapanSistem(),muatStatusPushSP(),muatPPDList(),muatSKPSP(),initSimulasi()]);
 });
 
 async function muatStatDashboard(){
@@ -1988,7 +1989,7 @@ async function jalankanPushSP() {
 
   try {
     const params = new URLSearchParams({
-      action: 'push_sp_global',
+      action: 'mula_push_sp_global',
       tahun: tahun,
       jenisPentaksiran: jenis
     });
@@ -1997,15 +1998,9 @@ async function jalankanPushSP() {
     const hasil = await res.json();
 
     if (hasil.ok) {
-      const tarikhSekarang = new Date().toISOString();
-      const { error: ralatSimpanSync } = await db.from('tetapan_umum').upsert(
-        { kunci: 'tarikh_sync_sp', nilai: tarikhSekarang },
-        { onConflict: 'kunci' }
-      );
-      if (ralatSimpanSync) throw new Error('Push berjaya, tetapi status sync tidak dapat disimpan: ' + ralatSimpanSync.message);
-      
-      tunjukToast(`✅ Berjaya! ${hasil.mesej}`, 'success', 5000);
-      await muatTetapanSistem();
+      tunjukToast('✅ ' + hasil.mesej, 'success', 4000);
+      await muatStatusPushSP();
+      if (hasil.jobId) await prosesPushSP(hasil.jobId);
     } else {
       tunjukToast('❌ Ralat GAS: ' + hasil.mesej, 'error', 5000);
     }
@@ -2016,6 +2011,70 @@ async function jalankanPushSP() {
     btn.innerHTML = '🔄 Push Sekarang';
   }
   });
+}
+
+var _pushSpSedangBerjalan = false;
+
+function _formatMasaPushSP(tarikh) {
+  return tarikh ? new Date(tarikh).toLocaleString('ms-MY', { dateStyle:'medium', timeStyle:'short' }) : '—';
+}
+
+function _statusPushSpAktif(status) {
+  return status === 'MENUNGGU' || status === 'SEDANG_PROSES';
+}
+
+async function muatStatusPushSP() {
+  const panel = document.getElementById('push-sp-status');
+  if (!panel) return;
+  const tahun = document.getElementById('push-tahun').value;
+  const jenis = document.getElementById('push-jenis').value;
+  const { data, error } = await db.from('push_sp_log')
+    .select('*').eq('tahun', tahun).eq('jenis_pentaksiran', jenis)
+    .order('dimulakan_pada', { ascending:false }).limit(1);
+  if (error) {
+    panel.className = 'alert alert-warn';
+    panel.textContent = '⚠️ Status push belum tersedia: ' + error.message;
+    return;
+  }
+  const job = data && data[0];
+  if (!job) {
+    panel.className = 'alert alert-info';
+    panel.textContent = 'ℹ️ Belum ada proses push direkodkan untuk pilihan ini.';
+    return;
+  }
+  const aktif = _statusPushSpAktif(job.status);
+  const peratus = job.jumlah_tapak ? Math.round((job.siap / job.jumlah_tapak) * 100) : 100;
+  const warna = job.status === 'SELESAI' ? 'var(--emerald)' : job.status === 'SELESAI_DENGAN_RALAT' || job.status === 'GAGAL' ? 'var(--rose)' : 'var(--indigo)';
+  panel.className = 'alert ' + (aktif ? 'alert-info' : job.status === 'SELESAI' ? 'alert-success' : 'alert-warn');
+  panel.innerHTML = '<div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><strong style="color:'+warna+'">'+job.status.replaceAll('_',' ')+'</strong><span>'+job.siap+' / '+job.jumlah_tapak+' tapak ('+peratus+'%)</span></div>'
+    + '<div style="height:7px;background:#dfe5f5;border-radius:99px;overflow:hidden;margin:8px 0"><div style="height:100%;width:'+peratus+'%;background:'+warna+';border-radius:99px"></div></div>'
+    + '<div>Berjaya: <strong>'+job.berjaya+'</strong> · Gagal: <strong>'+job.gagal+'</strong> · Mula: '+_formatMasaPushSP(job.dimulakan_pada)+'</div>'
+    + (aktif ? '<div style="margin-top:8px"><button class="btn-ghost" style="font-size:12px;padding:6px 10px" onclick="prosesPushSP(\''+job.id+'\')">▶ Sambung Proses</button></div>' : '')
+    + (job.gagal && job.ralat && job.ralat.length ? '<details style="margin-top:8px"><summary>Lihat '+job.ralat.length+' ralat</summary><div style="margin-top:6px">'+job.ralat.map(function(r){return '• '+String(r.tapak||'Tapak')+': '+String(r.mesej||'Ralat tidak diketahui');}).join('<br>')+'</div></details>' : '');
+  if (aktif && !_pushSpSedangBerjalan) setTimeout(function(){ prosesPushSP(job.id); }, 800);
+}
+
+async function prosesPushSP(jobId) {
+  if (_pushSpSedangBerjalan) return;
+  _pushSpSedangBerjalan = true;
+  try {
+    const res = await fetch(GAS_URL + '?action=proses_push_sp_global&jobId=' + encodeURIComponent(jobId));
+    const hasil = await res.json();
+    if (!hasil.ok) throw new Error(hasil.mesej || 'Batch push gagal diproses.');
+    await muatStatusPushSP();
+    if (!hasil.siap) setTimeout(function(){ prosesPushSP(jobId); }, 400);
+    else {
+      const tarikhSekarang = new Date().toISOString();
+      const { error } = await db.from('tetapan_umum').upsert({ kunci:'tarikh_sync_sp', nilai:tarikhSekarang }, { onConflict:'kunci' });
+      if (error) throw error;
+      await muatTetapanSistem();
+      tunjukToast('✅ Push SP selesai. ' + hasil.job.berjaya + ' tapak berjaya dikemaskini.', hasil.job.gagal ? 'warn' : 'success', 5000);
+    }
+  } catch (e) {
+    tunjukToast('❌ Proses push terhenti: ' + e.message, 'error', 6000);
+  } finally {
+    _pushSpSedangBerjalan = false;
+  }
 }
 
 // ── NAV DROPDOWN HOVER
