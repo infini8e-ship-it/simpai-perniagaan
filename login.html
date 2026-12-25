@@ -363,9 +363,8 @@ async function doLogin() {
   document.getElementById('btn-txt').style.display = 'none';
   btn.disabled = true;
   try {
-    const { data, error } = await db.from('pengguna')
-      .select('id,nama,peranan,ppd,kod_sekolah')
-      .eq('id', id).eq('kata_laluan', pw).eq('status', 'AKTIF').single();
+    const { data: _rows, error } = await db.rpc('semak_login', { p_id: id, p_pw: pw });
+    const data = (_rows && _rows[0]) || null;
     if (error || !data) {
       setErr('ID Pengguna atau Kata Laluan tidak sah.');
       document.getElementById('spin').style.display = 'none';
