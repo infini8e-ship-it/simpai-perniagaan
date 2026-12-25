@@ -270,6 +270,7 @@ async function bukaProfilGlobal() {
   const { data } = await db.from('pengguna').select('nama,email,ppd').eq('id', STATE.id).single();
   document.getElementById('gep-nama').value = (data && data.nama) || STATE.nama || '';
   document.getElementById('gep-email').value = (data && data.email) || '';
+  window._gepEmailAsal = (data && data.email) || '';
   const ppdWrap = document.getElementById('gep-ppd-wrap');
   if (STATE.peranan === 'PPD' || STATE.peranan === 'JU_DAERAH') {
     ppdWrap.style.display = 'block';
@@ -289,7 +290,11 @@ async function simpanProfilGlobal() {
   const ppd = (STATE.peranan === 'PPD' || STATE.peranan === 'JU_DAERAH')
     ? document.getElementById('gep-ppd').value : STATE.ppd;
   if (!nama) { alert('Sila isi nama.'); return; }
-  const payload = { nama, email };
+  if (email !== (window._gepEmailAsal || '')) {
+    if (!(await tukarEmailSelamat(email))) return;
+    window._gepEmailAsal = email;
+  }
+  const payload = { nama };
   if (ppd) payload.ppd = ppd;
   const { error } = await db.from('pengguna').update(payload).eq('id', STATE.id);
   if (error) { alert('Ralat: ' + error.message); return; }
@@ -300,6 +305,16 @@ async function simpanProfilGlobal() {
   if (avatarEl) avatarEl.textContent = inisial;
   document.getElementById('modal-profil-global').classList.remove('show');
   if (typeof tunjukToast === 'function') tunjukToast('✅ Profil dikemaskini.', 'success');
+}
+
+// ── TUKAR EMEL (wajib kata laluan semasa)
+async function tukarEmailSelamat(emailBaru) {
+  if (!emailBaru) { alert('Emel tidak boleh dikosongkan.'); return false; }
+  const pw = prompt('Untuk menukar emel, masukkan kata laluan anda sekarang:');
+  if (!pw) return false;
+  const { data, error } = await db.rpc('tukar_email', { p_id: STATE.id, p_pw: pw, p_email: emailBaru });
+  if (error || data !== true) { alert('Emel tidak ditukar: kata laluan salah atau emel tidak sah.'); return false; }
+  return true;
 }
 
 // ── MOBILE DRAWER

@@ -842,7 +842,7 @@ window.addEventListener('load', async()=>{
 async function muatStatDashboard(){
   const[{count:cSkl},{count:cUsr},{count:cMurid},{count:cRisiko}]=await Promise.all([
     db.from('sekolah').select('*',{count:'exact',head:true}).eq('status','AKTIF'),
-    db.from('pengguna').select('*',{count:'exact',head:true}).eq('status','AKTIF'),
+    db.from('pengguna').select('id',{count:'exact',head:true}).eq('status','AKTIF'),
     db.from('skor_master').select('*',{count:'exact',head:true}),
     db.from('skor_master').select('*',{count:'exact',head:true}).or('kehadiran.eq.TIDAK HADIR,masalah_3m.eq.YA,gred.eq.E,gred.eq.G')
   ]);
@@ -954,7 +954,7 @@ async function muatPPDList(){
 
 async function muatPengguna(){
   const peranan=document.getElementById('filter-peranan')?.value||'';
-  let q=db.from('pengguna').select('*').order('peranan').order('nama');
+  let q=db.from('pengguna').select('id,nama,peranan,ppd,kod_sekolah,status,email').order('peranan').order('nama');
   if(peranan) q=q.eq('peranan',peranan);
   const{data}=await q;
   const list=data||[];
@@ -999,7 +999,10 @@ async function simpanPengguna(){
 
 async function padamPengguna(id){
   bukaKonfirm('Nyahaktifkan Pengguna','Adakah anda pasti mahu nyahaktifkan pengguna '+id+'?',null,'Ya, Nyahaktifkan','danger',async()=>{
-    await db.from('pengguna').update({status:'TIDAK AKTIF'}).eq('id',id);
+    const pw=prompt('Masukkan kata laluan JPN anda untuk mengesahkan:');
+    if(!pw) return;
+    const{data:ok,error:errS}=await db.rpc('set_status_jpn',{p_admin_id:STATE.id,p_admin_pw:pw,p_id:id,p_status:'TIDAK AKTIF'});
+    if(errS||ok!==true){tunjukToast('❌ Gagal: kata laluan salah atau tidak dibenarkan.','error');return;}
     tunjukToast('✅ Pengguna dinyahaktifkan.','success');muatPengguna();
   });
 }

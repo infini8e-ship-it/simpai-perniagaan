@@ -587,6 +587,7 @@ async function bukaEditProfil(){
   document.getElementById('ep-nama').value=STATE.nama||'';
   const{data:pg}=await db.from('pengguna').select('email').eq('id',STATE.id).single();
   document.getElementById('ep-email').value=(pg&&pg.email)||'';
+  window._epEmailAsal=(pg&&pg.email)||'';
   // Muat senarai PPD
   const{data:ppdList}=await db.from('ppd').select('kod_ppd,nama_ppd').order('nama_ppd');
   const ppdSel=document.getElementById('ep-ppd');
@@ -620,7 +621,11 @@ async function simpanProfil(){
   const namaSkl=sklSel.options[sklSel.selectedIndex]?.textContent?.split('—')[1]?.trim()||'';
   if(!nama||!kodSkl){tunjukToast('⚠️ Sila isi semua maklumat.','warn');return;}
   const email=document.getElementById('ep-email').value.trim();
-  const{error}=await db.from('pengguna').update({nama,ppd:namaPpd,kod_sekolah:kodSkl,email}).eq('id',STATE.id);
+  if(email!==(window._epEmailAsal||'')){
+    if(!(await tukarEmailSelamat(email))) return;
+    window._epEmailAsal=email;
+  }
+  const{error}=await db.from('pengguna').update({nama,ppd:namaPpd,kod_sekolah:kodSkl}).eq('id',STATE.id);
   if(error){tunjukToast('❌ '+error.message,'error');return;}
   // Kemaskini STATE dan paparan
   STATE.nama=nama; STATE.ppd=namaPpd; STATE.kodSekolah=kodSkl; STATE.namaSekolah=namaSkl;

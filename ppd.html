@@ -735,7 +735,7 @@ async function muatSekolahDaerah(){
 }
 
 async function muatPenggunaDaerah(){
-  const{data}=await db.from('pengguna').select('*').eq('ppd',_ppdNama).order('peranan');
+  const{data}=await db.from('pengguna').select('id,nama,peranan,ppd,kod_sekolah,status,email').eq('ppd',_ppdNama).order('peranan');
   const list=data||[];
   document.getElementById('usr-count').textContent=list.length+' pengguna';
   document.getElementById('usr-body').innerHTML=`
